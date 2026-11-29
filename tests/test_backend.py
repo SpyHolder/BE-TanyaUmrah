@@ -195,8 +195,8 @@ class APITests(unittest.TestCase):
                 "mk_lulus": ["Algoritma"],
             },
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["profile"]["ipk"], 3.45)
+        self.assertEqual(response.status_code, 403)  # data akademik diisi admin
+        self.assertEqual(self.client.get(own, headers=self.headers).json()["ipk"], 0)
 
     def test_feedback_nim_is_derived_and_rating_enum(self):
         self.verify()

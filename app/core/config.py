@@ -32,8 +32,13 @@ class Settings(BaseSettings):
     GOOGLE_APPLICATION_CREDENTIALS: str = ""
     FIREBASE_CREDENTIALS_PATH: str = ""
     FIREBASE_PROJECT_ID: str = ""
+    # Mode lokal tanpa service account: verifikasi token dengan kunci publik Google.
+    # Tidak memeriksa pencabutan token. Pakai hanya untuk pengembangan lokal.
+    FIREBASE_VERIFY_WITHOUT_CREDENTIALS: bool = False
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
+    # Email akun Google/Firebase yang boleh masuk website admin (JSON array di .env).
+    ADMIN_EMAILS: list[str] = []
     # JSON array in .env; add the fixed Flutter web origin when needed.
     CORS_ORIGINS: list[str] = [
         "http://localhost:3000",
