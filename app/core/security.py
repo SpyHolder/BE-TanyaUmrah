@@ -37,6 +37,7 @@ class FirebaseVerifier:
     def __init__(self):
         self._app = None
         self._lock = Lock()
+        self._public_request = None
 
     def _get_app(self):
         if self._app is not None:
@@ -80,6 +81,8 @@ class FirebaseVerifier:
                 503,
                 "Nonaktifkan FIREBASE_AUTH_EMULATOR_HOST; autentikasi memerlukan Firebase produksi.",
             )
+        if settings.FIREBASE_VERIFY_WITHOUT_CREDENTIALS:
+            return self._verify_public(token)
         app = self._get_app()
         from firebase_admin import auth
 
@@ -103,8 +106,53 @@ class FirebaseVerifier:
                 "Verifikasi Firebase tidak tersedia. Periksa koneksi dan konfigurasi Firebase.",
             ) from None
 
+    def _verify_public(self, token: str) -> dict:
+        """Tanpa service account: cek tanda tangan token dengan kunci publik Google."""
+        project_id = settings.FIREBASE_PROJECT_ID
+        if not project_id:
+            raise HTTPException(503, "FIREBASE_PROJECT_ID belum diisi.")
+        invalid = HTTPException(
+            401,
+            "Firebase ID token tidak valid atau kedaluwarsa.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+        try:
+            if self._public_request is None:
+                import cachecontrol
+                import requests
+                from google.auth.transport import requests as google_requests
+
+                session = cachecontrol.CacheControl(requests.Session())
+                self._public_request = google_requests.Request(session=session)
+            from google.oauth2 import id_token as google_id_token
+
+            claims = google_id_token.verify_firebase_token(
+                token, self._public_request, audience=project_id
+            )
+        except ValueError:
+            raise invalid from None
+        except Exception:
+            raise HTTPException(
+                503,
+                "Verifikasi Firebase tidak tersedia. Periksa koneksi internet.",
+            ) from None
+        if (
+            not claims
+            or not claims.get("sub")
+            or claims.get("iss") != f"https://securetoken.google.com/{project_id}"
+        ):
+            raise invalid
+        claims["uid"] = claims["sub"]
+        return claims
+
 
 firebase_verifier = FirebaseVerifier()
+
+
+def _clean_student_name(raw, nim: str) -> str:
+    """Akun kampus sering bernama '<NIM> <Nama>'. Buang awalan NIM-nya."""
+    name = re.sub(r"^\s*\d{6,20}[\s\-_.:]*", "", raw or "").strip()
+    return name or f"Mahasiswa {nim}"
 
 
 def verify_student_token(token: str) -> StudentIdentity:
@@ -135,7 +183,7 @@ def verify_student_token(token: str) -> StudentIdentity:
         uid=claims.get("uid") or claims["sub"],
         nim=match.group(1),
         email=email,
-        name=claims.get("name") or f"Mahasiswa {match.group(1)}",
+        name=_clean_student_name(claims.get("name"), match.group(1)),
         picture=claims.get("picture"),
     )
 
@@ -239,4 +287,36 @@ def require_document_reader(
         401,
         "Firebase Bearer atau Basic admin diperlukan untuk mengunduh PDF.",
         headers={"WWW-Authenticate": f"{ADMIN_CHALLENGE}, Bearer"},
+    )
+
+
+@dataclass(frozen=True)
+class AdminIdentity:
+    uid: str
+    email: str
+    name: str
+
+
+def require_admin_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
+) -> AdminIdentity:
+    """Admin website: Firebase ID token + email harus ada di ADMIN_EMAILS."""
+    allowed = {e.strip().lower() for e in settings.ADMIN_EMAILS if e.strip()}
+    if not allowed:
+        raise HTTPException(503, "Admin belum dikonfigurasi: set ADMIN_EMAILS.")
+    if not credentials:
+        raise HTTPException(
+            401,
+            "Authorization: Bearer <Firebase ID token> diperlukan.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    claims = firebase_verifier.verify(credentials.credentials)
+    email = claims.get("email")
+    email = email.lower() if isinstance(email, str) else ""
+    if claims.get("email_verified") is not True or email not in allowed:
+        raise HTTPException(403, "Akun ini tidak memiliki akses admin.")
+    return AdminIdentity(
+        uid=claims.get("uid") or claims["sub"],
+        email=email,
+        name=claims.get("name") or email,
     )

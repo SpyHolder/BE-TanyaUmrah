@@ -85,7 +85,7 @@ def verify_student_auth(
         )
         db.add(student)
     else:
-        student.nama = identity.name
+        # Nama tidak ditimpa: nama yang diisi admin tetap dipakai.
         student.email = identity.email
         student.photo_url = identity.picture
     db.commit()
@@ -120,9 +120,9 @@ def update_student_profile(
     db: Session = Depends(get_db),
 ):
     require_owner(nim, identity)
-    student = db.query(Mahasiswa).filter(Mahasiswa.nim == identity.nim).first()
-    if not student:
-        raise HTTPException(404, "Data mahasiswa tidak ditemukan.")
+    raise HTTPException(
+        403, "Data akademik diisi oleh admin dan tidak dapat diubah dari aplikasi."
+    )
     for key, value in req.model_dump(exclude_none=True).items():
         setattr(student, key, value)
     db.commit()
