@@ -196,7 +196,13 @@ class APITests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 403)  # data akademik diisi admin
-        self.assertEqual(self.client.get(own, headers=self.headers).json()["ipk"], 0)
+        profile = self.client.get(own, headers=self.headers).json()
+        self.assertIsNone(profile["fakultas"])
+        self.assertIsNone(profile["prodi"])
+        self.assertIsNone(profile["semester"])
+        self.assertIsNone(profile["total_sks"])
+        self.assertIsNone(profile["ipk"])
+        self.assertIsNone(profile["status"])
 
     def test_feedback_nim_is_derived_and_rating_enum(self):
         self.verify()
@@ -290,6 +296,83 @@ class APITests(unittest.TestCase):
                 ).status_code,
                 200,
             )
+
+    def test_admin_students_create_edit_search_and_delete(self):
+        with (
+            patch.object(settings, "ADMIN_USERNAME", "test-admin"),
+            patch.object(settings, "ADMIN_PASSWORD", "strong-test-password"),
+        ):
+            auth = ("test-admin", "strong-test-password")
+            # Create student
+            create_resp = self.client.post(
+                "/admin/students/save",
+                auth=auth,
+                data={
+                    "nim": "2401020999",
+                    "nama": "Budi Santoso",
+                    "fakultas": "Teknik dan Ilmu Kelautan",
+                    "prodi": "Teknik Informatika",
+                    "semester": "5",
+                    "total_sks": "95",
+                    "ipk": "3.45",
+                    "status": "aktif",
+                    "mk_lulus": "Algoritma, Kalkulus",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(create_resp.status_code, 303)
+
+            # Edit existing student via same NIM
+            edit_resp = self.client.post(
+                "/admin/students/save",
+                auth=auth,
+                data={
+                    "nim": "2401020999",
+                    "nama": "Budi Santoso S.Kom",
+                    "fakultas": "FTTK",
+                    "prodi": "Teknik Informatika",
+                    "semester": "8",
+                    "total_sks": "144",
+                    "ipk": "3.80",
+                    "status": "lulus",
+                    "mk_lulus": "Algoritma, Kalkulus, Skripsi",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(edit_resp.status_code, 303)
+
+            with self.Session() as db:
+                student = db.query(Mahasiswa).filter(Mahasiswa.nim == "2401020999").first()
+                self.assertIsNotNone(student)
+                self.assertEqual(student.nama, "Budi Santoso S.Kom")
+                self.assertEqual(student.fakultas, "FTTK")
+                self.assertEqual(student.semester, 8)
+                self.assertEqual(student.total_sks, 144)
+                self.assertAlmostEqual(student.ipk, 3.80)
+                self.assertEqual(student.status, "lulus")
+                self.assertEqual(student.mk_lulus, ["Algoritma", "Kalkulus", "Skripsi"])
+
+            # Search student on /admin/students?q=...
+            search_hit = self.client.get("/admin/students?q=2401020999", auth=auth)
+            self.assertEqual(search_hit.status_code, 200)
+            self.assertIn("Budi Santoso S.Kom", search_hit.text)
+            self.assertIn("edit-student-btn", search_hit.text)
+
+            search_miss = self.client.get("/admin/students?q=tidakada", auth=auth)
+            self.assertEqual(search_miss.status_code, 200)
+            self.assertNotIn("Budi Santoso S.Kom", search_miss.text)
+
+            # Delete student
+            del_resp = self.client.post(
+                "/admin/students/2401020999/delete",
+                auth=auth,
+                follow_redirects=False,
+            )
+            self.assertEqual(del_resp.status_code, 303)
+            with self.Session() as db:
+                self.assertIsNone(
+                    db.query(Mahasiswa).filter(Mahasiswa.nim == "2401020999").first()
+                )
 
     def test_approved_calendar_overlap(self):
         with self.Session() as db:

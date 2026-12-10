@@ -37,8 +37,6 @@ class Settings(BaseSettings):
     FIREBASE_VERIFY_WITHOUT_CREDENTIALS: bool = False
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
-    # Email akun Google/Firebase yang boleh masuk website admin (JSON array di .env).
-    ADMIN_EMAILS: list[str] = []
     # JSON array in .env; add the fixed Flutter web origin when needed.
     CORS_ORIGINS: list[str] = [
         "http://localhost:3000",

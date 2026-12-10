@@ -77,11 +77,13 @@ def verify_student_auth(
             nama=identity.name,
             email=identity.email,
             photo_url=identity.picture,
-            semester=1,
-            total_sks=0,
-            ipk=0,
+            fakultas=None,
+            prodi=None,
+            semester=None,
+            total_sks=None,
+            ipk=None,
             mk_lulus=[],
-            status="aktif",
+            status=None,
         )
         db.add(student)
     else:
@@ -123,12 +125,3 @@ def update_student_profile(
     raise HTTPException(
         403, "Data akademik diisi oleh admin dan tidak dapat diubah dari aplikasi."
     )
-    for key, value in req.model_dump(exclude_none=True).items():
-        setattr(student, key, value)
-    db.commit()
-    db.refresh(student)
-    return {
-        "status": "success",
-        "message": "Profil berhasil diperbarui",
-        "profile": profile_data(student),
-    }

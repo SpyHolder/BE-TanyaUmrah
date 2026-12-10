@@ -46,19 +46,22 @@ class ResponseGenerator:
 
         # 1. Student context (if available)
         if student_profile:
+            semester = student_profile.get("semester")
+            total_sks = student_profile.get("total_sks")
+            ipk = student_profile.get("ipk")
             prompt_parts.append("[PROFIL MAHASISWA PENANYA]")
-            prompt_parts.append(f"- NIM: {student_profile.get('nim', '-')}")
-            prompt_parts.append(f"- Nama: {student_profile.get('nama', '-')}")
-            prompt_parts.append(f"- Program Studi: {student_profile.get('prodi', '-')}")
-            prompt_parts.append(f"- Fakultas: {student_profile.get('fakultas', '-')}")
+            prompt_parts.append(f"- NIM: {student_profile.get('nim') or '-'}")
+            prompt_parts.append(f"- Nama: {student_profile.get('nama') or '-'}")
+            prompt_parts.append(f"- Program Studi: {student_profile.get('prodi') or '-'}")
+            prompt_parts.append(f"- Fakultas: {student_profile.get('fakultas') or '-'}")
             prompt_parts.append(
-                f"- Semester Saat Ini: {student_profile.get('semester', '-')}"
+                f"- Semester Saat Ini: {semester if semester is not None else '-'}"
             )
             prompt_parts.append(
-                f"- Total SKS Lulus: {student_profile.get('total_sks', 0)} SKS"
+                f"- Total SKS Lulus: {f'{total_sks} SKS' if total_sks is not None else '-'}"
             )
-            prompt_parts.append(f"- IPK: {student_profile.get('ipk', 0.0)}")
-            mk_lulus = student_profile.get("mk_lulus", [])
+            prompt_parts.append(f"- IPK: {ipk if ipk is not None else '-'}")
+            mk_lulus = student_profile.get("mk_lulus") or []
             if mk_lulus:
                 prompt_parts.append(
                     f"- Mata Kuliah yang Sudah Lulus: {', '.join(mk_lulus)}"

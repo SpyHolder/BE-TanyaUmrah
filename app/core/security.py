@@ -288,35 +288,3 @@ def require_document_reader(
         "Firebase Bearer atau Basic admin diperlukan untuk mengunduh PDF.",
         headers={"WWW-Authenticate": f"{ADMIN_CHALLENGE}, Bearer"},
     )
-
-
-@dataclass(frozen=True)
-class AdminIdentity:
-    uid: str
-    email: str
-    name: str
-
-
-def require_admin_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
-) -> AdminIdentity:
-    """Admin website: Firebase ID token + email harus ada di ADMIN_EMAILS."""
-    allowed = {e.strip().lower() for e in settings.ADMIN_EMAILS if e.strip()}
-    if not allowed:
-        raise HTTPException(503, "Admin belum dikonfigurasi: set ADMIN_EMAILS.")
-    if not credentials:
-        raise HTTPException(
-            401,
-            "Authorization: Bearer <Firebase ID token> diperlukan.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    claims = firebase_verifier.verify(credentials.credentials)
-    email = claims.get("email")
-    email = email.lower() if isinstance(email, str) else ""
-    if claims.get("email_verified") is not True or email not in allowed:
-        raise HTTPException(403, "Akun ini tidak memiliki akses admin.")
-    return AdminIdentity(
-        uid=claims.get("uid") or claims["sub"],
-        email=email,
-        name=claims.get("name") or email,
-    )

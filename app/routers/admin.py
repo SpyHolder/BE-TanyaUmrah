@@ -140,12 +140,23 @@ def delete_document(document_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/students", response_class=HTMLResponse)
-def admin_students(request: Request, db: Session = Depends(get_db)):
-    students = db.query(Mahasiswa).order_by(Mahasiswa.created_at.desc()).all()
+def admin_students(request: Request, q: str = "", db: Session = Depends(get_db)):
+    from sqlalchemy import or_
+
+    query = db.query(Mahasiswa)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        query = query.filter(or_(Mahasiswa.nim.like(like), Mahasiswa.nama.ilike(like)))
+    students = query.order_by(Mahasiswa.created_at.desc()).all()
     return templates.TemplateResponse(
         name="admin/students.html",
         request=request,
-        context={"request": request, "active_page": "students", "students": students},
+        context={
+            "request": request,
+            "active_page": "students",
+            "students": students,
+            "q": q,
+        },
     )
 
 
@@ -153,43 +164,77 @@ def admin_students(request: Request, db: Session = Depends(get_db)):
 def save_student(
     nim: str = Form(...),
     nama: str = Form(...),
+    fakultas: str = Form("Teknik dan Ilmu Kelautan"),
     prodi: str = Form("Teknik Informatika"),
-    semester: int = Form(5, ge=1, le=30),
-    total_sks: int = Form(95, ge=0, le=300),
-    ipk: float = Form(3.45, ge=0, le=4),
+    semester: int = Form(1, ge=1, le=30),
+    total_sks: int = Form(0, ge=0, le=300),
+    ipk: float = Form(0.0, ge=0, le=4),
+    status: str = Form("aktif"),
+    mk_lulus: str = Form(""),
     db: Session = Depends(get_db),
 ):
     import re
 
+    nim = nim.strip()
+    nama = nama.strip()
     if not re.fullmatch(r"[0-9]{1,20}", nim):
         raise HTTPException(422, "NIM harus seluruhnya numerik (maksimal 20 digit).")
+    if not nama or len(nama) > 100:
+        raise HTTPException(422, "Nama mahasiswa wajib diisi (maksimal 100 karakter).")
+    if status not in {"aktif", "cuti", "lulus", "nonaktif"}:
+        raise HTTPException(422, "Status mahasiswa tidak valid.")
+
+    mk_list = [item.strip() for item in re.split(r"[,\n]", mk_lulus) if item.strip()]
+    fakultas_clean = fakultas.strip() or None
+    prodi_clean = prodi.strip() or None
     try:
         ProfileUpdateRequest(
-            prodi=prodi, semester=semester, total_sks=total_sks, ipk=ipk
+            fakultas=fakultas_clean,
+            prodi=prodi_clean,
+            semester=semester,
+            total_sks=total_sks,
+            ipk=ipk,
+            mk_lulus=mk_list,
         )
     except ValidationError:
         raise HTTPException(422, "Data profil tidak valid.") from None
+
     student = db.query(Mahasiswa).filter(Mahasiswa.nim == nim).first()
     if not student:
         student = Mahasiswa(
             nim=nim,
             nama=nama,
             email=f"{nim}@student.umrah.ac.id",
-            prodi=prodi,
+            fakultas=fakultas_clean,
+            prodi=prodi_clean,
             semester=semester,
             total_sks=total_sks,
             ipk=ipk,
-            status="aktif",
+            mk_lulus=mk_list,
+            status=status,
         )
         db.add(student)
     else:
         student.nama = nama
-        student.prodi = prodi
+        student.fakultas = fakultas_clean
+        student.prodi = prodi_clean
         student.semester = semester
         student.total_sks = total_sks
         student.ipk = ipk
+        student.mk_lulus = mk_list
+        student.status = status
 
     db.commit()
+    return RedirectResponse(url="/admin/students", status_code=303)
+
+
+@router.post("/students/{nim}/delete")
+def delete_student(nim: str, db: Session = Depends(get_db)):
+    student = db.query(Mahasiswa).filter(Mahasiswa.nim == nim).first()
+    if student:
+        db.query(Feedback).filter(Feedback.nim == nim).update({"nim": None})
+        db.delete(student)
+        db.commit()
     return RedirectResponse(url="/admin/students", status_code=303)
 
 
